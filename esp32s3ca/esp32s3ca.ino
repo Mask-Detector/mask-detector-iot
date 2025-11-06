@@ -18,7 +18,7 @@ const char* password = "padang@280";
 // ==== OLED CONFIG ====
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
-#define OLED_RESET    -1
+#define OLED_RESET -1
 #define SDA_PIN 21
 #define SCL_PIN 47
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
@@ -26,7 +26,7 @@ Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 bool relayState = false;
 unsigned long relayOnTime = 0;
 
-// ==== KONFIGURASI PIN CAMERA (ESP32-S3-CAM / EYE) ====
+// ==== KONFIGURASI PIN KAMERA (ESP32-S3-CAM) ====
 #define PWDN_GPIO_NUM    -1
 #define RESET_GPIO_NUM   -1
 #define XCLK_GPIO_NUM    15
@@ -47,7 +47,7 @@ unsigned long relayOnTime = 0;
 
 WebServer server(80);
 
-// ==== FUNGSI TAMPIL OLED ====
+// ==== FUNGSI OLED CENTER ====
 void tampilOLED(const char* teks1, const char* teks2) {
   display.clearDisplay();
   display.setTextSize(2);
@@ -55,20 +55,93 @@ void tampilOLED(const char* teks1, const char* teks2) {
 
   int16_t x1, y1;
   uint16_t w, h;
-
-  // hitung lebar teks
   display.getTextBounds(teks1, 0, 0, &x1, &y1, &w, &h);
-  display.setCursor((SCREEN_WIDTH - w) / 2, 10);  // center horizontal, agak ke bawah
-  display.println(teks1);
-
+  int totalH = h;
   display.getTextBounds(teks2, 0, 0, &x1, &y1, &w, &h);
-  display.setCursor((SCREEN_WIDTH - w) / 2, 35);  // baris kedua
-  display.println(teks2);
+  totalH += h + 6;
+  int startY = (SCREEN_HEIGHT - totalH) / 2;
 
+  display.getTextBounds(teks1, 0, 0, &x1, &y1, &w, &h);
+  display.setCursor((SCREEN_WIDTH - w) / 2, startY);
+  display.println(teks1);
+  display.getTextBounds(teks2, 0, 0, &x1, &y1, &w, &h);
+  display.setCursor((SCREEN_WIDTH - w) / 2, startY + h + 6);
+  display.println(teks2);
   display.display();
 }
 
-// ==== FUNGSI SNAPSHOT ====
+// ==== SPLASH SCREEN ====
+void splashScreen() {
+  const char* line1 = "Mask";
+  const char* line2 = "Detection";
+  display.clearDisplay();
+  display.setTextSize(2);
+  display.setTextColor(SSD1306_WHITE);
+
+  int16_t x1, y1;
+  uint16_t w, h;
+  display.getTextBounds((char*)line1, 0, 0, &x1, &y1, &w, &h);
+  int totalH = h * 2 + 6;
+  int startY = (SCREEN_HEIGHT - totalH) / 2;
+
+  for (int i = 0; i <= 255; i += 15) {
+    display.clearDisplay();
+    display.setCursor((SCREEN_WIDTH - w) / 2, startY);
+    display.println(line1);
+    display.getTextBounds((char*)line2, 0, 0, &x1, &y1, &w, &h);
+    display.setCursor((SCREEN_WIDTH - w) / 2, startY + h + 6);
+    display.println(line2);
+    display.display();
+    delay(50);
+  }
+
+  tone(BUZZER_PIN, 1500, 150);
+  delay(200);
+  tone(BUZZER_PIN, 1800, 150);
+  delay(200);
+  noTone(BUZZER_PIN);
+  delay(1000);
+}
+
+// ==== ANIMASI WIFI CONNECT ====
+void animasiWiFi() {
+  int titik = 0;
+  while (WiFi.status() != WL_CONNECTED) {
+    display.clearDisplay();
+    display.setTextSize(2);
+    display.setTextColor(SSD1306_WHITE);
+    display.setCursor(10, 20);
+    display.print("WiFi");
+    display.setTextSize(1);
+    display.setCursor(10, 45);
+    display.print("Connecting");
+    for (int i = 0; i < titik; i++) display.print(".");
+    display.display();
+    titik = (titik + 1) % 4;
+    delay(500);
+  }
+}
+
+// ==== TAMPIL IP ====
+void tampilIP(const String& ip) {
+  display.clearDisplay();
+  display.setTextSize(1);
+  display.setTextColor(SSD1306_WHITE);
+  display.setCursor(0, 10);
+  display.println("WiFi Connected!");
+  display.setCursor(0, 25);
+  display.println("IP Address:");
+  display.setCursor(0, 40);
+  display.println(ip);
+  display.display();
+
+  tone(BUZZER_PIN, 2000, 150);
+  delay(200);
+  noTone(BUZZER_PIN);
+  delay(2500);
+}
+
+// ==== SNAPSHOT HANDLER ====
 void handle_capture() {
   camera_fb_t * fb = esp_camera_fb_get();
   if (!fb) {
@@ -83,30 +156,27 @@ void handle_capture() {
   esp_camera_fb_return(fb);
 }
 
-// ==== FUNGSI RELAY ====
+// ==== RELAY HANDLER ====
 void handle_relay() {
   if (server.hasArg("state")) {
     String state = server.arg("state");
     if (state == "on") {
-      digitalWrite(RELAY_PIN, HIGH);    // Relay ON
-      digitalWrite(LED_HIJAU, LOW);     // Hijau ON (common anode → aktif low)
-      digitalWrite(LED_MERAH, HIGH);    // Merah OFF
+      digitalWrite(RELAY_PIN, HIGH);
+      digitalWrite(LED_HIJAU, LOW);
+      digitalWrite(LED_MERAH, HIGH);
       relayState = true;
       relayOnTime = millis();
 
-      // buzzer "success"
       tone(BUZZER_PIN, 2000, 200);
       delay(250);
       tone(BUZZER_PIN, 1500, 150);
       delay(200);
       noTone(BUZZER_PIN);
 
-      // tampilkan OLED
       tampilOLED("Pintu", "Terbuka");
-
       server.send(200, "text/plain", "Relay ON (auto off 5s)");
     } else {
-      server.send(400, "text/plain", "Gunakan hanya state=on, relay auto-off setelah 5s");
+      server.send(400, "text/plain", "Gunakan hanya state=on");
     }
   } else {
     server.send(200, "text/plain", relayState ? "Relay ON" : "Relay OFF");
@@ -116,38 +186,34 @@ void handle_relay() {
 // ==== SETUP ====
 void setup() {
   Serial.begin(115200);
-  Serial.setDebugOutput(true);
-
   pinMode(RELAY_PIN, OUTPUT);
   pinMode(BUZZER_PIN, OUTPUT);
   pinMode(LED_MERAH, OUTPUT);
   pinMode(LED_HIJAU, OUTPUT);
 
-  digitalWrite(RELAY_PIN, LOW);   // default relay off
-  digitalWrite(LED_MERAH, LOW);   // Merah ON (pintu terkunci)
-  digitalWrite(LED_HIJAU, HIGH);  // Hijau OFF
+  digitalWrite(RELAY_PIN, LOW);
+  digitalWrite(LED_MERAH, LOW);
+  digitalWrite(LED_HIJAU, HIGH);
   noTone(BUZZER_PIN);
 
-  // OLED init
+  // OLED
   Wire.begin(SDA_PIN, SCL_PIN);
+  Wire.setClock(100000);
+  delay(800); // delay supaya power stabil
   if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
     Serial.println(F("OLED gagal ditemukan!"));
-    for (;;);
   }
-  tampilOLED("Pintu", "Terkunci");
+
+  splashScreen();
 
   // WiFi
   WiFi.begin(ssid, password);
-  Serial.print("Menghubungkan ke WiFi");
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
-  }
-  Serial.println("\nWiFi tersambung!");
-  Serial.print("IP Address: ");
+  animasiWiFi();
+  Serial.print("\nWiFi connected: ");
   Serial.println(WiFi.localIP());
+  tampilIP(WiFi.localIP().toString());
 
-  // kamera
+  // ==== KAMERA (dengan config terbaru) ====
   camera_config_t config;
   config.ledc_channel = LEDC_CHANNEL_0;
   config.ledc_timer = LEDC_TIMER_0;
@@ -167,7 +233,7 @@ void setup() {
   config.pin_sscb_scl = SIOC_GPIO_NUM;
   config.pin_pwdn = PWDN_GPIO_NUM;
   config.pin_reset = RESET_GPIO_NUM;
-  config.xclk_freq_hz = 20000000;
+  config.xclk_freq_hz = 20000000;  // kamera butuh 20 MHz
   config.pixel_format = PIXFORMAT_JPEG;
 
   if (psramFound()) {
@@ -180,16 +246,21 @@ void setup() {
     config.fb_count = 1;
   }
 
+  delay(500);
   esp_err_t err = esp_camera_init(&config);
   if (err != ESP_OK) {
-    Serial.printf("Kamera gagal diinisialisasi, error 0x%x", err);
-    return;
+    Serial.printf("❌ Kamera gagal diinisialisasi, error 0x%x\n", err);
+    tampilOLED("Kamera", "Error!");
+  } else {
+    Serial.println("✅ Kamera berhasil diinisialisasi!");
+    tampilOLED("Kamera", "OK!");
   }
 
   server.on("/capture", HTTP_GET, handle_capture);
   server.on("/relay", HTTP_GET, handle_relay);
   server.begin();
 
+  tampilOLED("Pintu", "Terkunci");
   Serial.println("Server HTTP berjalan.");
 }
 
@@ -197,15 +268,12 @@ void setup() {
 void loop() {
   server.handleClient();
 
-  // auto OFF relay setelah 5 detik
   if (relayState && millis() - relayOnTime >= 5000) {
     digitalWrite(RELAY_PIN, LOW);
-    digitalWrite(LED_HIJAU, HIGH);  // Hijau OFF
-    digitalWrite(LED_MERAH, LOW);   // Merah ON
+    digitalWrite(LED_HIJAU, HIGH);
+    digitalWrite(LED_MERAH, LOW);
     relayState = false;
-
     tampilOLED("Pintu", "Terkunci");
-
     Serial.println("Relay otomatis OFF setelah 5 detik");
   }
 }
